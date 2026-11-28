@@ -44,6 +44,7 @@ float process(float x){float y=b0*x+b1*x1+b2*x2-a1*y1-a2*y2;x2=x1;x1=x;y2=y1;y1=
 void reset(){x1=x2=y1=y2=0;}
 private:float b0=1,b1=0,b2=0,a1=0,a2=0,x1=0,x2=0,y1=0,y2=0;
 };
+struct StereoBiquad{Biquad L,R;void set(Biquad::Type t,float f,float q,float g,float sr){L.set(t,f,q,g,sr);R.set(t,f,q,g,sr);}void process(float &l,float &r){l=L.process(l);r=R.process(r);}};
 
 class DelayLine{
 public:
@@ -53,17 +54,17 @@ private:float buf[512];int idx=0;
 };
 
 struct Ch{
-int hpType=0; //0 Butter 1 LR 2 Bessel
-int hpSlope=24; //0 OFF 12 18 24
+int hpType=0;
+int hpSlope=24;
 float hpFreq=500;
-int lpType=1; //default LR for crossover
+int lpType=1;
 int lpSlope=24;
 float lpFreq=20000;
 float delayMs=0;
-float gainDb=0; // -60 to +12, 0 = loud normal
-int phase=0; //0 or 180
+float gainDb=0;
+int phase=0;
 bool muted=false;
-int mix=0; //0 L 1 R 2 L+R
+int mix=0;
 };
 struct Preset{
 Ch ch[4];
@@ -74,7 +75,7 @@ Preset current;Preset defaultPreset;int selectedUser=1;
 Biquad eqBiquad[4][5];
 Biquad hp1[4],hp2[4],hp3[4];
 Biquad lp1[4],lp2[4],lp3[4];
-Biquad remoteEQ[3];
+StereoBiquad remoteEQ[3];
 DelayLine dly[4];
 
 volatile float targetBass=0,targetMid=0,targetTreble=0,targetVolume=0.8f;volatile bool targetMuted=false;
@@ -84,15 +85,12 @@ I2SStream i2sStreamIn; I2SStream i2sStreamOut; I2SStream i2sStreamOut2;
 unsigned long lastAudioTime=0;bool gapMuted=false;float fadeVolume=0.8f;unsigned long fadeStartTime=0;bool isFadingUp=false;
 
 float qFor(int type,int slope,int stage){
-if(type==2){ //Bessel
+if(type==2){
 if(slope<=12) return 0.577f;
 if(slope==18) return 0.65f;
 if(stage==0) return 0.522f; else return 0.806f;
 }
-if(type==1){ //Linkwitz-Riley = 2x Butter
 return 0.707f;
-}
-return 0.707f; //Butterworth
 }
 void setDefaultPreset(){
 for(int c=0;c<4;c++){
@@ -186,7 +184,7 @@ const char* HTML_PAGE = R"HTML(
 <div id="t-chan" class="tab"><div class="grid2"><div class="box"><b>CH1</b><div class="row"><button class="btn" data-mix="0" data-ch="0">L</button><button class="btn" data-mix="1" data-ch="0">R</button><button class="btn" data-mix="2" data-ch="0">L+R</button></div><div class="row"><label>Gain</label><button class="step" onclick="step(this,-1)">-</button><input type="text" inputmode="decimal" value="0" id="g0"><button class="step" onclick="step(this,1)">+</button><span>dB</span></div><div class="row"><button class="btn" onclick="togPhase(this)">0°</button><button class="btn" onclick="togMute(this)">UNMUTED</button></div><div style="font-size:11px">0 dB · 0° · Playing</div></div><div class="box"><b>CH2</b><div class="row"><button class="btn" data-mix="0" data-ch="1">L</button><button class="btn" data-mix="1" data-ch="1">R</button><button class="btn" data-mix="2" data-ch="1">L+R</button></div><div class="row"><label>Gain</label><button class="step" onclick="step(this,-1)">-</button><input type="text" inputmode="decimal" value="0" id="g1"><button class="step" onclick="step(this,1)">+</button><span>dB</span></div><div class="row"><button class="btn" onclick="togPhase(this)">0°</button><button class="btn" onclick="togMute(this)">UNMUTED</button></div><div style="font-size:11px">0 dB · 0° · Playing</div></div><div class="box"><b>CH3</b><div class="row"><button class="btn" data-mix="0" data-ch="2">L</button><button class="btn" data-mix="1" data-ch="2">R</button><button class="btn" data-mix="2" data-ch="2">L+R</button></div><div class="row"><label>Gain</label><button class="step" onclick="step(this,-1)">-</button><input type="text" inputmode="decimal" value="0" id="g2"><button class="step" onclick="step(this,1)">+</button><span>dB</span></div><div class="row"><button class="btn" onclick="togPhase(this)">0°</button><button class="btn" onclick="togMute(this)">UNMUTED</button></div><div style="font-size:11px">0 dB · 0° · Playing</div></div><div class="box"><b>CH4</b><div class="row"><button class="btn" data-mix="0" data-ch="3">L</button><button class="btn" data-mix="1" data-ch="3">R</button><button class="btn" data-mix="2" data-ch="3">L+R</button></div><div class="row"><label>Gain</label><button class="step" onclick="step(this,-1)">-</button><input type="text" inputmode="decimal" value="0" id="g3"><button class="step" onclick="step(this,1)">+</button><span>dB</span></div><div class="row"><button class="btn" onclick="togPhase(this)">0°</button><button class="btn" onclick="togMute(this)">UNMUTED</button></div><div style="font-size:11px">0 dB · 0° · Playing</div></div></div></div>
 <div id="t-eq" class="tab"><div class="row"><button class="btn" onclick="selEq(0,this)">CH1</button><button class="btn" onclick="selEq(1,this)">CH2</button><button class="btn" onclick="selEq(2,this)">CH3</button><button class="btn" onclick="selEq(3,this)">CH4</button><button class="btn" id="linkBtn" onclick="togLink()">LINK ON</button></div><div class="box"><div class="row"><label>60 Hz</label><button class="step" onclick="step(this,-1)">-</button><input type="text" inputmode="decimal" value="0" id="eq0"><button class="step" onclick="step(this,1)">+</button><span>dB</span></div><div class="row"><label>250 Hz</label><button class="step" onclick="step(this,-1)">-</button><input type="text" inputmode="decimal" value="0" id="eq1"><button class="step" onclick="step(this,1)">+</button><span>dB</span></div><div class="row"><label>1 kHz</label><button class="step" onclick="step(this,-1)">-</button><input type="text" inputmode="decimal" value="0" id="eq2"><button class="step" onclick="step(this,1)">+</button><span>dB</span></div><div class="row"><label>4 kHz</label><button class="step" onclick="step(this,-1)">-</button><input type="text" inputmode="decimal" value="0" id="eq3"><button class="step" onclick="step(this,1)">+</button><span>dB</span></div><div class="row"><label>10 kHz</label><button class="step" onclick="step(this,-1)">-</button><input type="text" inputmode="decimal" value="0" id="eq4"><button class="step" onclick="step(this,1)">+</button><span>dB</span></div></div></div>
 <div id="t-upd" class="tab"><div class="box"><p>1. Download firmware.bin</p><p>2. กด Choose File แล้วเลือกไฟล์นั้น</p><p>3. กด UPLOAD แล้วรอจนครบ 100% ห้ามปิดหน้า</p></div><input type="file" id="file" accept=".bin" style="width:100%"><br><br><button class="btn full btn-green" onclick="doUpd()">UPLOAD</button><div id="bar" style="height:22px;background:#eee;border-radius:8px;overflow:hidden;display:none;margin-top:8px"><div id="fill" style="height:22px;width:0%;background:#22c55e"></div></div><p id="msg2" style="text-align:center"></p></div>
-<div class="presets"><button class="btn" onclick="loadUser(1)">USER 1</button><button class="btn" onclick="loadUser(2)">USER 2</button><button class="btn" onclick="loadUser(3)">USER 3</button><button class="btn" onclick="loadUser(4)">USER 4</button></div><div class="actions"><button class="btn full" onclick="doDefault()">DEFAULT</button><button class="btn full btn-green" onclick="doSave()">SAVE</button></div><p id="msg" style="text-align:center;margin:4px"></p></main><nav><button class="on" onclick="showTab('delay',this)">Delay</button><button onclick="showTab('xover',this)">Crossover</button><button onclick="showTab('chan',this)">Channel</button><button onclick="showTab('eq',this)">Equalizer</button><button onclick="showTab('upd',this)">Update</button></nav><script>let selEqCh=0,linkOn=true;function showTab(n,btn){document.querySelectorAll('.tab').forEach(t=>t.classList.remove('on'));document.getElementById('t-'+n).classList.add('on');document.querySelectorAll('nav button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');}function step(btn,d){let inp=btn.parentElement.querySelector('input');let v=parseFloat(inp.value||0)+d;inp.value=Math.round(v*100)/100;}function togPhase(b){b.textContent=b.textContent=='0°'?'180°':'0°';}function togMute(b){b.textContent=b.textContent=='UNMUTED'?'MUTED':'UNMUTED';}function selEq(c,btn){selEqCh=c;if(linkOn){let pair=c<2?0:2;document.querySelectorAll('#t-eq .btn').forEach(b=>b.classList.remove('sel'));} }function togLink(){linkOn=!linkOn;document.getElementById('linkBtn').textContent=linkOn?'LINK ON':'LINK OFF';}document.querySelectorAll('input').forEach(el=>{el.addEventListener('focus',()=>el.select());el.addEventListener('blur',()=>{if(el.value==='')el.value='0';});});function collect(){let ch=[];for(let i=0;i<4;i++){ch.push({hpT:document.getElementById('hpT'+i).selectedIndex,hpS:document.getElementById('hpS'+i).value,hpF:+document.getElementById('hpF'+i).value,lpT:document.getElementById('lpT'+i).selectedIndex,lpS:document.getElementById('lpS'+i).value,lpF:+document.getElementById('lpF'+i).value,dly:+document.getElementById('d'+i).value,gain:+document.getElementById('g'+i).value});}return{ch,eq:[+document.getElementById('eq0').value,+document.getElementById('eq1').value,+document.getElementById('eq2').value,+document.getElementById('eq3').value,+document.getElementById('eq4').value],eqCh:selEqCh,link:linkOn,user:1};}async function applyX(){let d=collect();let r=await fetch('/api/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});document.getElementById('msg').textContent=await r.text();}async function doSave(){let d=collect();let r=await fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});document.getElementById('msg').textContent=await r.text();}async function doDefault(){let r=await fetch('/api/default',{method:'POST'});document.getElementById('msg').textContent=await r.text();location.reload();}async function loadUser(n){let r=await fetch('/api/load?user='+n);document.getElementById('msg').textContent=await r.text();}function doUpd(){let f=document.getElementById('file').files[0];if(!f){alert('เลือกไฟล์ก่อน');return;}let fd=new FormData();fd.append('update',f);let xhr=new XMLHttpRequest();xhr.open('POST','/doUpdate',true);document.getElementById('bar').style.display='block';xhr.upload.onprogress=e=>{if(e.lengthComputable){let p=Math.round(e.loaded/e.total*100);document.getElementById('fill').style.width=p+'%';document.getElementById('msg2').textContent='กำลังอัพเดท... '+p+'%';}};xhr.onload=()=>{document.getElementById('msg2').textContent=xhr.responseText;};xhr.send(fd);}</script></body></html>
+<div class="presets"><button class="btn" onclick="loadUser(1)">USER 1</button><button class="btn" onclick="loadUser(2)">USER 2</button><button class="btn" onclick="loadUser(3)">USER 3</button><button class="btn" onclick="loadUser(4)">USER 4</button></div><div class="actions"><button class="btn full" onclick="doDefault()">DEFAULT</button><button class="btn full btn-green" onclick="doSave()">SAVE</button></div><p id="msg" style="text-align:center;margin:4px"></p></main><nav><button class="on" onclick="showTab('delay',this)">Delay</button><button onclick="showTab('xover',this)">Crossover</button><button onclick="showTab('chan',this)">Channel</button><button onclick="showTab('eq',this)">Equalizer</button><button onclick="showTab('upd',this)">Update</button></nav><script>let selEqCh=0,linkOn=true;function showTab(n,btn){document.querySelectorAll('.tab').forEach(t=>t.classList.remove('on'));document.getElementById('t-'+n).classList.add('on');document.querySelectorAll('nav button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');}function step(btn,d){let inp=btn.parentElement.querySelector('input');let v=parseFloat(inp.value||0)+d;inp.value=Math.round(v*100)/100;}function togPhase(b){b.textContent=b.textContent=='0°'?'180°':'0°';}function togMute(b){b.textContent=b.textContent=='UNMUTED'?'MUTED':'UNMUTED';}function selEq(c,btn){selEqCh=c;}function togLink(){linkOn=!linkOn;document.getElementById('linkBtn').textContent=linkOn?'LINK ON':'LINK OFF';}document.querySelectorAll('input').forEach(el=>{el.addEventListener('focus',()=>el.select());el.addEventListener('blur',()=>{if(el.value==='')el.value='0';});});function collect(){let ch=[];for(let i=0;i<4;i++){ch.push({hpT:document.getElementById('hpT'+i).selectedIndex,hpS:document.getElementById('hpS'+i).value,hpF:+document.getElementById('hpF'+i).value,lpT:document.getElementById('lpT'+i).selectedIndex,lpS:document.getElementById('lpS'+i).value,lpF:+document.getElementById('lpF'+i).value,dly:+document.getElementById('d'+i).value,gain:+document.getElementById('g'+i).value});}return{ch,eq:[+document.getElementById('eq0').value,+document.getElementById('eq1').value,+document.getElementById('eq2').value,+document.getElementById('eq3').value,+document.getElementById('eq4').value],eqCh:selEqCh,link:linkOn,user:1};}async function applyX(){let d=collect();let r=await fetch('/api/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});document.getElementById('msg').textContent=await r.text();}async function doSave(){let d=collect();let r=await fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});document.getElementById('msg').textContent=await r.text();}async function doDefault(){let r=await fetch('/api/default',{method:'POST'});document.getElementById('msg').textContent=await r.text();location.reload();}async function loadUser(n){let r=await fetch('/api/load?user='+n);document.getElementById('msg').textContent=await r.text();}function doUpd(){let f=document.getElementById('file').files[0];if(!f){alert('เลือกไฟล์ก่อน');return;}let fd=new FormData();fd.append('update',f);let xhr=new XMLHttpRequest();xhr.open('POST','/doUpdate',true);document.getElementById('bar').style.display='block';xhr.upload.onprogress=e=>{if(e.lengthComputable){let p=Math.round(e.loaded/e.total*100);document.getElementById('fill').style.width=p+'%';document.getElementById('msg2').textContent='กำลังอัพเดท... '+p+'%';}};xhr.onload=()=>{document.getElementById('msg2').textContent=xhr.responseText;};xhr.send(fd);}</script></body></html>
 )HTML";
 
 const char* UPDATE_PAGE = R"HTML(
@@ -196,16 +194,7 @@ const char* UPDATE_PAGE = R"HTML(
 float getVal(String &body,const char* key){int idx=body.indexOf(key);if(idx<0)return 0;int c=body.indexOf(':',idx);if(c<0)return 0;return body.substring(c+1).toFloat();}
 void parseBody(String body){
 if(body.length()<10)return;
-// parse simplified: we read delay/gain/eq from JSON by searching keys
-// For full CH arrays, the frontend sends ch array - parse per index using indexOf
-for(int i=0;i<4;i++){
-String k1="\"hpF\":"+String(i); // fallback - actual JSON uses hpF per ch object, we use generic scan
-}
-// Simple fallback: use global fields if present, else keep current
-float d0=getVal(body,"\"dly\""); // not used in new format
-// New format: eq array
-int eqIdx=body.indexOf("\"eq\"");if(eqIdx>=0){int br=body.indexOf('[',eqIdx);int br2=body.indexOf(']',br);String arr=body.substring(br+1,br2);int eqCh=0;int li=body.indexOf("\"eqCh\"");if(li>=0) eqCh=(int)getVal(body,"\"eqCh\"");bool link=body.indexOf("\"link\":true")>=0;for(int j=0;j<5;j++){int cm=arr.indexOf(',');String tok=(cm>=0)?arr.substring(0,cm):arr;float v=constrain(tok.toFloat(),-12,12);current.eq[eqCh][j]=v;if(link){int pair = eqCh<2?1:3;int other = (eqCh%2==0)? eqCh+1 : eqCh-1;current.eq[other][j]=v;}if(cm<0)break;arr=arr.substring(cm+1);}}
-// Crossover / delay / gain parsed from ch array tokens in order: hpF, lpF, dly, gain appear 4 times in order
+int eqIdx=body.indexOf("\"eq\"");if(eqIdx>=0){int br=body.indexOf('[',eqIdx);int br2=body.indexOf(']',br);String arr=body.substring(br+1,br2);int eqCh=0;int li=body.indexOf("\"eqCh\"");if(li>=0) eqCh=(int)getVal(body,"\"eqCh\"");bool link=body.indexOf("\"link\":true")>=0;for(int j=0;j<5;j++){int cm=arr.indexOf(',');String tok=(cm>=0)?arr.substring(0,cm):arr;float v=constrain(tok.toFloat(),-12,12);current.eq[eqCh][j]=v;if(link){int other = (eqCh%2==0)? eqCh+1 : eqCh-1;current.eq[other][j]=v;}if(cm<0)break;arr=arr.substring(cm+1);}}
 int pos=0;for(int c=0;c<4;c++){
 int pHp=body.indexOf("\"hpF\"",pos);if(pHp<0)break;int colon=body.indexOf(':',pHp);current.ch[c].hpFreq=constrain(body.substring(colon+1).toFloat(),20,20000);pos=colon+1;
 int pLp=body.indexOf("\"lpF\"",pos);if(pLp<0)break;colon=body.indexOf(':',pLp);current.ch[c].lpFreq=constrain(body.substring(colon+1).toFloat(),20,20000);pos=colon+1;
@@ -234,9 +223,7 @@ server.begin();
 void setupI2S(){
 auto configIn=i2sStreamIn.defaultConfig(RX_MODE);configIn.copyFrom(info);configIn.rx_tx_mode=RX_MODE;configIn.port_no=0;configIn.pin_bck=I2S_IN_BCK;configIn.pin_ws=I2S_IN_LRCK;configIn.pin_data=I2S_IN_DATA;configIn.is_master=false;configIn.buffer_count=16;configIn.buffer_size=512;i2sStreamIn.begin(configIn);
 auto configOut=i2sStreamOut.defaultConfig(TX_MODE);configOut.copyFrom(info);configOut.rx_tx_mode=TX_MODE;configOut.port_no=1;configOut.pin_bck=I2S_BCK_PIN;configOut.pin_ws=I2S_LRCK_PIN;configOut.pin_data=I2S_DATA1_PIN;configOut.buffer_count=12;configOut.buffer_size=512;i2sStreamOut.begin(configOut);
-auto configOut2=i2sStreamOut2.defaultConfig(TX_MODE);configOut2.copyFrom(info);configOut2.rx_tx_mode=TX_MODE;configOut2.port_no=1;configOut2.pin_bck=I2S_BCK_PIN;configOut2.pin_ws=I2S_LRCK_PIN;configOut2.pin_data=I2S_DATA2_PIN;configOut2.buffer_count=12;configOut2.buffer_size=512;
-// Note: DAC2 uses same BCK/LRCK, DATA2 separate. If AudioTools blocks second stream on same port, keep DATA2 wired to same DATA1 pin in hardware test and use OUT1 only for CH1/CH2, OUT2 for CH3/CH4 in next revision.
-i2sStreamOut2.begin(configOut2);
+auto configOut2=i2sStreamOut2.defaultConfig(TX_MODE);configOut2.copyFrom(info);configOut2.rx_tx_mode=TX_MODE;configOut2.port_no=1;configOut2.pin_bck=I2S_BCK_PIN;configOut2.pin_ws=I2S_LRCK_PIN;configOut2.pin_data=I2S_DATA2_PIN;configOut2.buffer_count=12;configOut2.buffer_size=512;i2sStreamOut2.begin(configOut2);
 for(int i=0;i<4;i++) dly[i].init();
 }
 void flushTank(){uint8_t tmp[512];while(i2sStreamIn.available()>0){int n=i2sStreamIn.readBytes(tmp,sizeof(tmp));if(n<=0)break;}}
