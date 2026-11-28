@@ -13,7 +13,6 @@
 #define I2S_BCK_PIN 15
 #define I2S_LRCK_PIN 16
 #define I2S_DATA1_PIN 17
-#define I2S_DATA2_PIN 18
 #define I2S_IN_BCK 4
 #define I2S_IN_LRCK 5
 #define I2S_IN_DATA 6
@@ -81,7 +80,7 @@ DelayLine dly[4];
 volatile float targetBass=0,targetMid=0,targetTreble=0,targetVolume=0.8f;volatile bool targetMuted=false;
 float curBass=0,curMid=0,curTreble=0;volatile bool eqDirty=false,volDirty=false,nvsDirty=false;
 unsigned long lastNvsChange=0;bool pendingNvs=false;
-I2SStream i2sStreamIn; I2SStream i2sStreamOut; I2SStream i2sStreamOut2;
+I2SStream i2sStreamIn; I2SStream i2sStreamOut;
 unsigned long lastAudioTime=0;bool gapMuted=false;float fadeVolume=0.8f;unsigned long fadeStartTime=0;bool isFadingUp=false;
 
 float qFor(int type,int slope,int stage){
@@ -164,10 +163,14 @@ if(m==2){float v=constrain((float)incomingData.value,-12,12);if(fabsf(v-targetMi
 if(m==3){float v=constrain((float)incomingData.value,-12,12);if(fabsf(v-targetTreble)>0.01){targetTreble=v;eqDirty=true;nvsDirty=true;}}
 }
 void initWifiAndEspNow(){
-WiFi.persistent(false);WiFi.mode(WIFI_AP_STA);WiFi.softAP("DSP-TUNER","12345678",1);WiFi.disconnect();
+WiFi.persistent(false);WiFi.mode(WIFI_AP_STA);
+IPAddress local(192,168,4,1);IPAddress gw(192,168,4,1);IPAddress mask(255,255,255,0);
+WiFi.softAPConfig(local,gw,mask);
+WiFi.softAP("DSP-TUNER","12345678",1);
+WiFi.disconnect();
 esp_wifi_set_promiscuous(true);esp_wifi_set_channel(1,WIFI_SECOND_CHAN_NONE);esp_wifi_set_promiscuous(false);
 if(esp_now_init()==ESP_OK){esp_now_register_recv_cb(OnDataRecv);Serial.println("ESP-NOW Ready Ch1");}else Serial.println("ESP-NOW Fail");
-apActive=true;apLastSeen=millis();Serial.println("AP ON");
+apActive=true;apLastSeen=millis();Serial.println("AP ON 192.168.4.1");
 }
 void checkApTimeout(){
 if(!apActive||isUpdating)return;
@@ -223,7 +226,6 @@ server.begin();
 void setupI2S(){
 auto configIn=i2sStreamIn.defaultConfig(RX_MODE);configIn.copyFrom(info);configIn.rx_tx_mode=RX_MODE;configIn.port_no=0;configIn.pin_bck=I2S_IN_BCK;configIn.pin_ws=I2S_IN_LRCK;configIn.pin_data=I2S_IN_DATA;configIn.is_master=false;configIn.buffer_count=16;configIn.buffer_size=512;i2sStreamIn.begin(configIn);
 auto configOut=i2sStreamOut.defaultConfig(TX_MODE);configOut.copyFrom(info);configOut.rx_tx_mode=TX_MODE;configOut.port_no=1;configOut.pin_bck=I2S_BCK_PIN;configOut.pin_ws=I2S_LRCK_PIN;configOut.pin_data=I2S_DATA1_PIN;configOut.buffer_count=12;configOut.buffer_size=512;i2sStreamOut.begin(configOut);
-auto configOut2=i2sStreamOut2.defaultConfig(TX_MODE);configOut2.copyFrom(info);configOut2.rx_tx_mode=TX_MODE;configOut2.port_no=1;configOut2.pin_bck=I2S_BCK_PIN;configOut2.pin_ws=I2S_LRCK_PIN;configOut2.pin_data=I2S_DATA2_PIN;configOut2.buffer_count=12;configOut2.buffer_size=512;i2sStreamOut2.begin(configOut2);
 for(int i=0;i<4;i++) dly[i].init();
 }
 void flushTank(){uint8_t tmp[512];while(i2sStreamIn.available()>0){int n=i2sStreamIn.readBytes(tmp,sizeof(tmp));if(n<=0)break;}}
@@ -231,7 +233,7 @@ float dbToLin(float db){return powf(10.0f,db/20.0f);}
 void processAudio(){
 uint8_t buf[1024];int n=i2sStreamIn.available();if(n<=0)return;if(n>1024)n=1024;n=n/4*4;int read=i2sStreamIn.readBytes(buf,n);if(read<=0)return;
 int16_t* s=(int16_t*)buf;int frames=read/4;
-uint8_t out1[1024];uint8_t out2[1024];int16_t* o1=(int16_t*)out1;int16_t* o2=(int16_t*)out2;
+uint8_t out1[1024];int16_t* o1=(int16_t*)out1;
 for(int i=0;i<frames;i++){
 float inL=(float)s[i*2];float inR=(float)s[i*2+1];
 for(int e=0;e<3;e++)remoteEQ[e].process(inL,inR);
@@ -260,10 +262,8 @@ if(x>32767)x=32767;if(x<-32768)x=-32768;
 outCh[c]=x;
 }
 o1[i*2]=(int16_t)outCh[0];o1[i*2+1]=(int16_t)outCh[1];
-o2[i*2]=(int16_t)outCh[2];o2[i*2+1]=(int16_t)outCh[3];
 }
 i2sStreamOut.write(out1,read);
-i2sStreamOut2.write(out2,read);
 }
 void setup(){Serial.begin(115200);delay(1000);setDefaultPreset();loadSettings();setupI2S();updateAllCoeffs();initWifiAndEspNow();setupWeb();lastAudioTime=millis();Serial.println("S3 DSP 4CH Ready");}
 void loop(){
