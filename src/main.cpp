@@ -163,12 +163,13 @@ if(m==2){float v=constrain((float)incomingData.value,-12,12);if(fabsf(v-targetMi
 if(m==3){float v=constrain((float)incomingData.value,-12,12);if(fabsf(v-targetTreble)>0.01){targetTreble=v;eqDirty=true;nvsDirty=true;}}
 }
 void initWifiAndEspNow(){
-WiFi.persistent(false);WiFi.mode(WIFI_AP_STA);
-IPAddress local(192,168,4,1);IPAddress gw(192,168,4,1);IPAddress mask(255,255,255,0);
+WiFi.persistent(false);
+WiFi.mode(WIFI_AP_STA);
+WiFi.disconnect(true);
+delay(100);
+IPAddress local(192,168,4,1),gw(192,168,4,1),mask(255,255,255,0);
 WiFi.softAPConfig(local,gw,mask);
 WiFi.softAP("DSP-TUNER","12345678",1);
-WiFi.disconnect();
-esp_wifi_set_promiscuous(true);esp_wifi_set_channel(1,WIFI_SECOND_CHAN_NONE);esp_wifi_set_promiscuous(false);
 if(esp_now_init()==ESP_OK){esp_now_register_recv_cb(OnDataRecv);Serial.println("ESP-NOW Ready Ch1");}else Serial.println("ESP-NOW Fail");
 apActive=true;apLastSeen=millis();Serial.println("AP ON 192.168.4.1");
 }
@@ -177,7 +178,7 @@ if(!apActive||isUpdating)return;
 unsigned long now=millis();
 int clients=WiFi.softAPgetStationNum();
 if(clients>0){apLastSeen=now;return;}
-if(now-apLastSeen>=AP_TIMEOUT){WiFi.softAPdisconnect(true);apActive=false;esp_wifi_set_promiscuous(true);esp_wifi_set_channel(1,WIFI_SECOND_CHAN_NONE);esp_wifi_set_promiscuous(false);Serial.println("AP OFF");}
+if(now-apLastSeen>=AP_TIMEOUT){WiFi.softAPdisconnect(true);apActive=false;Serial.println("AP OFF");}
 }
 
 const char* HTML_PAGE = R"HTML(
@@ -207,6 +208,7 @@ int pG=body.indexOf("\"gain\"",pos);if(pG>=0){colon=body.indexOf(':',pG);current
 applyAll();
 }
 void setupWeb(){
+server.on("/ping",[](){server.send(200,"text/plain","PONG");});
 server.on("/",[](){server.send(200,"text/html",HTML_PAGE);});
 server.on("/update",[](){isUpdating=true;apLastSeen=millis();server.send(200,"text/html",UPDATE_PAGE);});
 server.on("/doUpdate",HTTP_POST,[](){
@@ -265,13 +267,29 @@ o1[i*2]=(int16_t)outCh[0];o1[i*2+1]=(int16_t)outCh[1];
 }
 i2sStreamOut.write(out1,read);
 }
-void setup(){Serial.begin(115200);delay(1000);setDefaultPreset();loadSettings();setupI2S();updateAllCoeffs();initWifiAndEspNow();setupWeb();lastAudioTime=millis();Serial.println("S3 DSP 4CH Ready");}
+void setup(){
+Serial.begin(115200);delay(1000);
+setDefaultPreset();loadSettings();
+initWifiAndEspNow();
+setupWeb();
+setupI2S();
+updateAllCoeffs();
+lastAudioTime=millis();Serial.println("S3 DSP 4CH Ready");
+}
 void loop(){
-server.handleClient();checkApTimeout();int avail=i2sStreamIn.available();unsigned long now=millis();
-if(avail>200){lastAudioTime=now;if(gapMuted){gapMuted=false;isFadingUp=true;fadeStartTime=now;fadeVolume=0;}}
+server.handleClient();
+checkApTimeout();
+unsigned long now=millis();
+int avail=i2sStreamIn.available();
+if(avail>=512){
+lastAudioTime=now;
+if(gapMuted){gapMuted=false;isFadingUp=true;fadeStartTime=now;fadeVolume=0;}
+processAudio();
+}else{
 if(!gapMuted&&(now-lastAudioTime>100)){delay(10);flushTank();gapMuted=true;isFadingUp=false;}
+delay(1);yield();
+}
 if(isFadingUp){unsigned long el=now-fadeStartTime;if(el>=30){fadeVolume=targetMuted?0:targetVolume;isFadingUp=false;}else{float p=(float)el/30.0f;fadeVolume=(targetMuted?0:targetVolume)*p;}}
-if(!gapMuted)processAudio();else delay(1);
 bool needUpdate=false;
 if(fabsf(targetBass-curBass)>0.01){curBass+=(targetBass>curBass?0.05f:-0.05f);needUpdate=true;}
 if(fabsf(targetMid-curMid)>0.01){curMid+=(targetMid>curMid?0.05f:-0.05f);needUpdate=true;}
