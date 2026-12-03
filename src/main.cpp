@@ -10,12 +10,13 @@
 #include "driver/i2s.h"
 #include "AudioTools.h"
 
-#define I2S_BCK_PIN 15
-#define I2S_LRCK_PIN 16
-#define I2S_DATA1_PIN 17
-#define I2S_IN_BCK 4
-#define I2S_IN_LRCK 5
-#define I2S_IN_DATA 6
+#define I2S_BCK_PIN 39
+#define I2S_LRCK_PIN 40
+#define I2S_DATA1_PIN 41
+#define I2S_DATA2_PIN 42
+#define I2S_IN_BCK 9
+#define I2S_IN_LRCK 10
+#define I2S_IN_DATA 11
 AudioInfo info(44100,2,16);
 Preferences prefs;
 WebServer server(80);
